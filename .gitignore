@@ -1,0 +1,27 @@
+# Python packaging & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local demo outputs
+demo_report.html
+demo_cleaned.csv
+*.labqc.html
+*.labqc.json

@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "labqc-cli"
+version = "0.1.0"
+description = "Zero-dependency, offline-first CLI auditor for wet-lab CSV/TSV, qPCR, calibration curves, and Excel gene-name date corruption."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [
+  { name = "AutoTool Lab Contributors" },
+]
+keywords = [
+  "bioinformatics",
+  "data-quality",
+  "qc",
+  "qpcr",
+  "csv",
+  "wet-lab",
+  "excel-gene-names",
+  "statistics",
+  "cli",
+  "reproducibility",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+  "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[project.scripts]
+labqc = "labqc.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/autotool-lab/labqc-cli"
+Repository = "https://github.com/autotool-lab/labqc-cli"
+Issues = "https://github.com/autotool-lab/labqc-cli/issues"
+DesktopSuite = "https://autotool-lab-showcase.kanekiti1125.workers.dev/"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/labqc"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/assets",
+  "/README.md",
+  "/README_JA.md",
+  "/LICENSE",
+  "/CHANGELOG.md",
+  "/CONTRIBUTING.md",
+  "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
