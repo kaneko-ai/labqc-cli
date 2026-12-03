@@ -12,7 +12,7 @@ Thank you for considering a contribution to `labqc-cli`!
 ## Local Development Setup
 
 ```bash
-git clone https://github.com/autotool-lab/labqc-cli.git
+git clone https://github.com/kaneko-ai/labqc-cli.git
 cd labqc-cli
 uv run --with pytest pytest -v
 ```

@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .bio_checks import (
+    QPCR_STRICT_TARGET_HEADERS,
+    QPCR_TARGET_HEADERS,
     check_csv_formula_injection,
     check_gene_name_date_corruption,
     check_numeric_contamination_and_scale,
@@ -28,11 +30,21 @@ from .stats_checks import (
 SEVERITY_ORDER: Dict[str, int] = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 
 
-def compute_quality_score(findings: List[Finding]) -> Tuple[int, str, int, int, int]:
+STRUCTURAL_FATAL_CODES = frozenset({"EMPTY_FILE", "BINARY_WORKBOOK_NOT_CSV", "CSV_PARSE_ERROR"})
+
+
+def compute_quality_score(
+    findings: List[Finding],
+    row_count: int = 1,
+    col_count: int = 1,
+) -> Tuple[int, str, int, int, int]:
     """Compute transparent 0-100 dataset quality score and letter grade."""
     crit = sum(1 for f in findings if f.severity == "CRITICAL")
     warn = sum(1 for f in findings if f.severity == "WARNING")
     info = sum(1 for f in findings if f.severity == "INFO")
+
+    if col_count == 0 or any(f.code in STRUCTURAL_FATAL_CODES for f in findings):
+        return 0, "F", crit, warn, info
 
     penalty = min(60, crit * 15) + min(30, warn * 5) + min(10, info * 1)
     score = max(0, 100 - penalty)
@@ -95,6 +107,17 @@ def audit_loaded_table(
         )
         findings.extend(qpcr_findings)
 
+    # qPCR プレート（技術的反復ウェルが正常構造）の場合は DUPLICATE_IDS 誤爆を抑止する
+    low_headers = {h.strip().lower() for h in table.headers}
+    has_strict_qpcr_target = bool(low_headers & set(QPCR_STRICT_TARGET_HEADERS))
+    has_any_qpcr_target = bool(low_headers & set(QPCR_TARGET_HEADERS))
+    has_role_or_well = bool(low_headers & {"role", "sample_type", "well", "well_id"})
+    is_qpcr_replicate_table = mode == "qpcr" or (
+        qpcr_summary is not None and (has_strict_qpcr_target or (has_any_qpcr_target and has_role_or_well))
+    )
+    if is_qpcr_replicate_table:
+        findings = [f for f in findings if f.code != "DUPLICATE_IDS"]
+
     curve_result = None
     if mode in ("auto", "curve"):
         curve_result, curve_findings = check_standard_curve(
@@ -114,7 +137,11 @@ def audit_loaded_table(
         detected_mode = "+".join(modes_active) if modes_active else "general"
 
     findings.sort(key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), f.category, f.column))
-    score, grade, crit, warn, info = compute_quality_score(findings)
+    score, grade, crit, warn, info = compute_quality_score(
+        findings,
+        row_count=len(table.rows),
+        col_count=len(table.headers),
+    )
 
     clean_res: Optional[CleanResult] = None
     if clean_out is not None and table.headers:

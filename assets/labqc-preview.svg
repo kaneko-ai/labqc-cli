@@ -8,7 +8,7 @@
   <text x="235" y="44" text-anchor="middle" font-size="11.5" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">zsh — labqc demo --clean-out clean.csv</text>
   <line x1="20" y1="56" x2="450" y2="56" stroke="#1E293B" stroke-width="1"/>
   <text x="36" y="82" font-size="12" fill="#38BDF8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">$ labqc demo --out report.html --clean-out clean.csv</text>
-  <text x="36" y="108" font-size="11.5" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">labqc v0.1.0 | demo_all.csv</text>
+  <text x="36" y="108" font-size="11.5" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">labqc v0.2.1 | demo_all.csv</text>
   <text x="36" y="128" font-size="11.5" fill="#FBBF24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Score: 9/100 (Grade F) | Rows: 18 | Cols: 8 | utf-8</text>
   <text x="36" y="148" font-size="11.5" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Findings: CRITICAL=5, WARNING=6, INFO=1</text>
   <text x="36" y="176" font-size="11" fill="#F87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">[CRITICAL] (gene_symbol) Excel date corruption (4 hits)</text>

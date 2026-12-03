@@ -36,7 +36,7 @@ UI_STRINGS: Dict[str, Dict[str, str]] = {
         "col_table_title": "Column Statistical Summary",
         "clean_title": "Safe CSV Cleaning Log",
         "footer_ruo": "Research Use Only (RUO): Not intended for clinical diagnosis, treatment decisions, or FDA/IVD/GLP submissions.",
-        "footer_credit": "Need a local desktop GUI for flow cytometry, statistics, and publication-ready figures? AutoTool Lab",
+        "footer_credit": "Need a local desktop GUI for flow cytometry, statistics, and publication-ready figures? AutoTool Lab Complete Lab Suite",
     },
     "ja": {
         "title": "LabQC データ品質監査レポート",
@@ -65,7 +65,7 @@ UI_STRINGS: Dict[str, Dict[str, str]] = {
         "col_table_title": "列別 統計サマリー",
         "clean_title": "安全クリーニング実行ログ",
         "footer_ruo": "研究用途専用（RUO）：臨床診断、治療判断、または規制申請用途には使用できません。",
-        "footer_credit": "GUIでフローサイトメトリー・統計・論文図まで完全自動化するデスクトップ版：AutoTool Lab",
+        "footer_credit": "GUIでフローサイトメトリー・統計・論文図まで完全自動化するデスクトップ版：AutoTool Lab Complete Lab Suite",
     },
 }
 

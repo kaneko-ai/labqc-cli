@@ -90,16 +90,14 @@ def parse_finite_float(val: str) -> Tuple[Optional[float], bool]:
     if low in MISSING_TOKENS:
         return None, False
 
-    # Allow clean thousands separators like 1,234.5 only if strictly grouped
-    normalized = s.replace(",", "") if ("," in s and "." not in s.split(",")[0]) else s
+    # 3桁区切りカンマ（例: 1,234.56）のみ安全に許容して数値化する
+    normalized = s
     if "," in s:
-        # Only strip commas when matching US thousands pattern e.g. 1,234 or 1,234.56
         parts = s.split(".")
         int_part = parts[0].lstrip("+-")
-        if all(len(seg) == 3 for seg in int_part.split(",")[1:]) and len(int_part.split(",")[0]) <= 3:
+        segs = int_part.split(",")
+        if all(len(seg) == 3 for seg in segs[1:]) and 1 <= len(segs[0]) <= 3:
             normalized = s.replace(",", "")
-        else:
-            normalized = s
 
     try:
         x = float(normalized)
@@ -134,11 +132,17 @@ def compute_skew_kurtosis_jb(values: Sequence[float]) -> Tuple[Optional[float], 
         return None, None, None, None
     mean = sum(values) / n
     diffs = [x - mean for x in values]
-    m2 = sum(d * d for d in diffs) / n
-    if m2 <= 0.0:
+    max_abs_diff = max(abs(d) for d in diffs)
+    if max_abs_diff <= 0.0:
         return 0.0, 0.0, 0.0, 1.0
-    m3 = sum(d * d * d for d in diffs) / n
-    m4 = sum(d * d * d * d for d in diffs) / n
+
+    # 巨大指数表記（例: 1e100〜1e149）での d**4 オーバーフローと NaN 化を防ぐため最大偏差でスケーリングする
+    scaled = [d / max_abs_diff for d in diffs]
+    m2 = sum(z * z for z in scaled) / n
+    if m2 <= 1e-30:
+        return 0.0, 0.0, 0.0, 1.0
+    m3 = sum(z * z * z for z in scaled) / n
+    m4 = sum(z * z * z * z for z in scaled) / n
     sd_pop = math.sqrt(m2)
     skew_pop = m3 / (sd_pop ** 3)
     kurt_excess_pop = (m4 / (m2 * m2)) - 3.0
@@ -267,6 +271,11 @@ def check_duplicate_ids(
     return findings
 
 
+def _is_ct_header(col_name: str) -> bool:
+    hl = col_name.strip().lower()
+    return hl in ("ct", "cq", "ct_value", "cq_value", "ct_mean") or hl.endswith(("_ct", "_cq")) or hl.startswith("ct_")
+
+
 def profile_columns_and_stats(
     headers: Sequence[str],
     rows: Sequence[Sequence[str]],
@@ -281,6 +290,7 @@ def profile_columns_and_stats(
 
     for col_idx, col_name in enumerate(headers):
         raw_vals = [row[col_idx] if col_idx < len(row) else "" for row in rows]
+        is_ct_col = _is_ct_header(col_name)
         missing_count = 0
         non_empty_vals: List[str] = []
         numeric_vals: List[float] = []
@@ -295,6 +305,9 @@ def profile_columns_and_stats(
                 missing_count += 1
                 if len(non_finite_examples) < 5:
                     non_finite_examples.append(f"row {row_num}: {val.strip()}")
+                continue
+            # qPCR の 'Undetermined' / 'No Ct' は正常な測定結果（非増幅）でありデータ欠損ではない
+            if is_ct_col and val.strip().lower() in ("undetermined", "no ct"):
                 continue
             if is_missing_token(val):
                 missing_count += 1
@@ -542,23 +555,32 @@ def check_batch_effects(
             continue
 
         grand_mean = sum(all_vals) / total_n
-        ss_total = sum((x - grand_mean) ** 2 for x in all_vals)
-        ss_between = sum(
-            len(vals) * ((sum(vals) / len(vals)) - grand_mean) ** 2
-            for vals in valid_batches.values()
-        )
-        ss_within = max(0.0, ss_total - ss_between)
-
-        if ss_total <= 1e-18:
+        max_dev = max(abs(x - grand_mean) for x in all_vals)
+        if max_dev <= 1e-18:
             anova_f = 0.0
             eta_sq = 0.0
         else:
-            eta_sq = ss_between / ss_total
-            df_between = k_groups - 1
-            df_within = total_n - k_groups
-            ms_between = ss_between / df_between
-            ms_within = ss_within / df_within if df_within > 0 else 0.0
-            anova_f = (ms_between / ms_within) if ms_within > 1e-18 else (999.0 if ss_between > 0 else 0.0)
+            # スケール不変性を利用して巨大指数での二乗オーバーフローを防止する
+            scaled_groups = {
+                bname: [(x - grand_mean) / max_dev for x in vals]
+                for bname, vals in valid_batches.items()
+            }
+            ss_total = sum(z * z for zvals in scaled_groups.values() for z in zvals)
+            ss_between = sum(
+                len(zvals) * ((sum(zvals) / len(zvals)) ** 2)
+                for zvals in scaled_groups.values()
+            )
+            ss_within = max(0.0, ss_total - ss_between)
+            if ss_total <= 1e-18:
+                anova_f = 0.0
+                eta_sq = 0.0
+            else:
+                eta_sq = ss_between / ss_total
+                df_between = k_groups - 1
+                df_within = total_n - k_groups
+                ms_between = ss_between / df_between
+                ms_within = ss_within / df_within if df_within > 0 else 0.0
+                anova_f = (ms_between / ms_within) if ms_within > 1e-18 else (999.0 if ss_between > 0 else 0.0)
 
         # Kruskal-Wallis H with tie correction
         tagged = sorted(

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "labqc-cli"
-version = "0.1.0"
-description = "Zero-dependency, offline-first CLI auditor for wet-lab CSV/TSV, qPCR, calibration curves, and Excel gene-name date corruption."
+version = "0.2.1"
+description = "Zero-dependency, offline-first CLI auditor and MCP server for wet-lab CSV/TSV, qPCR, calibration curves, and Excel gene-name date corruption."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
@@ -23,6 +23,9 @@ keywords = [
   "statistics",
   "cli",
   "reproducibility",
+  "mcp",
+  "model-context-protocol",
+  "agent",
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -48,11 +51,12 @@ dev = [
 
 [project.scripts]
 labqc = "labqc.cli:main"
+labqc-mcp = "labqc.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/autotool-lab/labqc-cli"
-Repository = "https://github.com/autotool-lab/labqc-cli"
-Issues = "https://github.com/autotool-lab/labqc-cli/issues"
+Homepage = "https://github.com/kaneko-ai/labqc-cli"
+Repository = "https://github.com/kaneko-ai/labqc-cli"
+Issues = "https://github.com/kaneko-ai/labqc-cli/issues"
 DesktopSuite = "https://autotool-lab-showcase.kanekiti1125.workers.dev/"
 
 [tool.hatch.build.targets.wheel]
@@ -63,6 +67,8 @@ include = [
   "/src",
   "/tests",
   "/assets",
+  "/skills",
+  "/server.json",
   "/README.md",
   "/README_JA.md",
   "/LICENSE",

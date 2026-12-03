@@ -11,11 +11,28 @@ from typing import Dict, List, Optional, Tuple
 
 from .models import Finding
 
-# Encodings ordered from strictest UTF-8 BOM/plain to Japanese Excel CP932 and Latin-1 fallback.
-ENCODING_CANDIDATES: Tuple[str, ...] = ("utf-8-sig", "utf-8", "cp932", "latin-1")
-
-# Cap single CSV field size at 10 MiB to guard against malformed quote-swallowing payloads.
+# 単一 CSV フィールドの上限（10 MiB）で不正引用符によるメモリ枯渇を防止
 MAX_FIELD_BYTES = 10 * 1024 * 1024
+
+
+def _empty_table(
+    input_name: str,
+    sha256: str,
+    encoding: str,
+    delimiter: str,
+    findings: List[Finding],
+) -> "LoadedTable":
+    """空テーブルやパース中断時の共通 LoadedTable 返却ヘルパー。"""
+    return LoadedTable(
+        input_name=input_name,
+        sha256=sha256,
+        encoding=encoding,
+        delimiter=delimiter,
+        raw_headers=[],
+        headers=[],
+        rows=[],
+        findings=findings,
+    )
 
 
 @dataclass
@@ -73,8 +90,6 @@ def decode_bytes(raw: bytes) -> Tuple[str, str, bool]:
                 has_halfwidth_kana = any("\uff61" <= ch <= "\uff9f" for ch in text)
                 if has_halfwidth_kana and not has_fullwidth_jp:
                     continue
-            if enc == "latin-1":
-                return text, enc, False
             return text, enc, False
         except UnicodeDecodeError:
             continue
@@ -118,6 +133,7 @@ def detect_delimiter(sample_text: str, filename: str = "") -> str:
 def _disambiguate_headers(raw_headers: List[str]) -> Tuple[List[str], Dict[str, List[int]]]:
     """Ensure unique internal column names while tracking duplicate header occurrences."""
     seen: Dict[str, int] = {}
+    first_pos: Dict[str, int] = {}
     dup_positions: Dict[str, List[int]] = {}
     cleaned: List[str] = []
 
@@ -126,9 +142,10 @@ def _disambiguate_headers(raw_headers: List[str]) -> Tuple[List[str], Dict[str, 
         count = seen.get(base, 0) + 1
         seen[base] = count
         if count == 1:
+            first_pos[base] = idx + 1
             cleaned.append(base)
         else:
-            dup_positions.setdefault(base, [raw_headers.index(base) + 1]).append(idx + 1)
+            dup_positions.setdefault(base, [first_pos[base]]).append(idx + 1)
             cleaned.append(f"{base}__dup{count}")
 
     return cleaned, dup_positions
@@ -155,16 +172,7 @@ def load_csv_bytes(
                 remediation="Export the worksheet as UTF-8 CSV or TSV from Excel before auditing.",
             )
         )
-        return LoadedTable(
-            input_name=input_name,
-            sha256=sha256,
-            encoding="binary",
-            delimiter=delimiter or ",",
-            raw_headers=[],
-            headers=[],
-            rows=[],
-            findings=findings,
-        )
+        return _empty_table(input_name, sha256, "binary", delimiter or ",", findings)
 
     has_nul = b"\x00" in raw and not raw.startswith((b"\xff\xfe", b"\xfe\xff"))
     text, encoding, replacement_used = decode_bytes(raw)
@@ -237,16 +245,7 @@ def load_csv_bytes(
                 remediation="Verify that the export completed and points to the intended dataset.",
             )
         )
-        return LoadedTable(
-            input_name=input_name,
-            sha256=sha256,
-            encoding=encoding,
-            delimiter=delimiter or ",",
-            raw_headers=[],
-            headers=[],
-            rows=[],
-            findings=findings,
-        )
+        return _empty_table(input_name, sha256, encoding, delimiter or ",", findings)
 
     chosen_delim = delimiter if delimiter is not None else detect_delimiter(text, input_name)
     if chosen_delim == "\\t":
@@ -269,16 +268,7 @@ def load_csv_bytes(
                 remediation="Check for unclosed double quotes or stray newline breaks inside text cells.",
             )
         )
-        return LoadedTable(
-            input_name=input_name,
-            sha256=sha256,
-            encoding=encoding,
-            delimiter=chosen_delim,
-            raw_headers=[],
-            headers=[],
-            rows=[],
-            findings=findings,
-        )
+        return _empty_table(input_name, sha256, encoding, chosen_delim, findings)
     finally:
         csv.field_size_limit(prev_limit)
 
@@ -298,16 +288,7 @@ def load_csv_bytes(
                 remediation="Provide a table with at least a header row and one data row.",
             )
         )
-        return LoadedTable(
-            input_name=input_name,
-            sha256=sha256,
-            encoding=encoding,
-            delimiter=chosen_delim,
-            raw_headers=[],
-            headers=[],
-            rows=[],
-            findings=findings,
-        )
+        return _empty_table(input_name, sha256, encoding, chosen_delim, findings)
 
     raw_headers = all_rows[0]
     headers, dup_positions = _disambiguate_headers(raw_headers)

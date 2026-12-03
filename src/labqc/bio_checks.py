@@ -9,22 +9,33 @@ from collections import Counter, defaultdict
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .models import ColumnProfile, CurveResult, Finding, GeneDateHit, QpcrSummary
-from .stats_checks import is_missing_token, parse_finite_float
+from .stats_checks import is_missing_token, linear_percentile, parse_finite_float
 
 MONTH_ABBR: Dict[str, str] = {
     "jan": "JAN",
+    "january": "JAN",
     "feb": "FEB",
+    "february": "FEB",
     "mar": "MAR",
+    "march": "MAR",
     "apr": "APR",
+    "april": "APR",
     "may": "MAY",
     "jun": "JUN",
+    "june": "JUN",
     "jul": "JUL",
+    "july": "JUL",
     "aug": "AUG",
+    "august": "AUG",
     "sep": "SEP",
     "sept": "SEP",
+    "september": "SEP",
     "oct": "OCT",
+    "october": "OCT",
     "nov": "NOV",
+    "november": "NOV",
     "dec": "DEC",
+    "december": "DEC",
 }
 
 MONTH_NUM_TO_ABBR: Dict[int, str] = {
@@ -53,6 +64,7 @@ GENE_HEADER_INCLUDE = (
     "marker",
     "transcript",
     "probe",
+    "遺伝子",
 )
 
 DATE_HEADER_EXCLUDE = (
@@ -71,10 +83,11 @@ DATE_HEADER_EXCLUDE = (
     "visit",
 )
 
-DAY_MONTH_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3,4})(?:[-/\s](\d{2,4}))?$")
-MONTH_DAY_RE = re.compile(r"^([A-Za-z]{3,4})[-/\s](\d{1,2})(?:[-/\s](\d{2,4}))?$")
+DAY_MONTH_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4}))?$")
+MONTH_DAY_RE = re.compile(r"^([A-Za-z]{3,9})[-/\s](\d{1,2})(?:[-/\s](\d{2,4}))?$")
 ISO_DATE_RE = re.compile(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$")
-SLASH_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})$")
+SLASH_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?$")
+JP_DATE_RE = re.compile(r"^(?:\d{4}年)?(\d{1,2})月(\d{1,2})日$")
 SCI_ID_RE = re.compile(r"^\d+(?:\.\d+)?[eE][+-]?\d+$")
 EXCEL_ERR_RE = re.compile(r"^#(?:DIV/0!|N/A|VALUE!|REF!|NAME\?|NUM!|NULL!|SPILL!|CALC!)$", re.IGNORECASE)
 GENE_LIKE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9\-_.]{1,18}$")
@@ -131,7 +144,11 @@ UNIT_SPECS: Dict[str, Tuple[str, str, float]] = {
     "d": ("time", "d", 86400.0),
 }
 
-NTC_TOKENS = ("ntc", "no_template", "no-template", "blank", "water", "h2o", "neg_ctrl")
+NTC_TOKENS = ("ntc", "no_template", "no-template", "no template", "blank", "water", "h2o", "neg_ctrl")
+
+# qPCR ターゲット列名（bio_checks と auditor で単一定義を共有する）
+QPCR_TARGET_HEADERS = ("target", "target_name", "assay", "primer", "probe", "gene", "gene_symbol")
+QPCR_STRICT_TARGET_HEADERS = ("target", "target_name", "assay", "primer", "probe")
 
 
 def _suggest_gene_symbols(month_abbr: str, day_num: int) -> List[str]:
@@ -186,6 +203,14 @@ def _match_gene_date_corruption(cell: str, allow_serial: bool) -> Optional[Tuple
         if mon and 1 <= day_num <= 31:
             return "excel_slash_date", _suggest_gene_symbols(mon, day_num)
 
+    m_jp = JP_DATE_RE.match(s)
+    if m_jp:
+        month_num = int(m_jp.group(1))
+        day_num = int(m_jp.group(2))
+        mon = MONTH_NUM_TO_ABBR.get(month_num)
+        if mon and 1 <= day_num <= 31:
+            return "excel_jp_date", _suggest_gene_symbols(mon, day_num)
+
     if SCI_ID_RE.match(s):
         return "scientific_notation_id", []
 
@@ -197,12 +222,34 @@ def _match_gene_date_corruption(cell: str, allow_serial: bool) -> Optional[Tuple
     return None
 
 
+NUMERIC_HEADER_TOKENS = (
+    "ct",
+    "cq",
+    "tpm",
+    "fpkm",
+    "rpkm",
+    "count",
+    "counts",
+    "intensity",
+    "expr",
+    "expression",
+    "ratio",
+    "fold",
+    "score",
+    "conc",
+    "dose",
+    "log2",
+    "pval",
+    "fdr",
+)
+
+
 def detect_gene_columns(
     headers: Sequence[str],
     rows: Sequence[Sequence[str]],
     exclude_cols: Sequence[str] = (),
 ) -> List[str]:
-    """Identify columns likely containing gene symbols while excluding ID, batch, and date columns."""
+    """Identify columns likely containing gene symbols while excluding ID, batch, date, and numeric columns."""
     candidates: List[str] = []
     excluded_set = set(exclude_cols)
     for col_idx, col_name in enumerate(headers):
@@ -211,7 +258,24 @@ def detect_gene_columns(
         hl = col_name.strip().lower()
         if any(ex in hl for ex in DATE_HEADER_EXCLUDE):
             continue
-        if hl in ("id", "sample_id", "sample", "well", "batch", "plate", "run", "treatment", "notes"):
+        if hl in (
+            "id",
+            "sample_id",
+            "sample",
+            "well",
+            "batch",
+            "plate",
+            "run",
+            "treatment",
+            "notes",
+            "role",
+            "sample_type",
+            "group",
+            "condition",
+            "type",
+            "status",
+            "category",
+        ):
             continue
 
         non_empty = [
@@ -222,14 +286,26 @@ def detect_gene_columns(
         if not non_empty:
             continue
 
+        # ヘッダ名や内容が明らかに数値測定値（gene_count / target_ct / transcript_tpm 等）の場合は除外する
+        header_parts = [p for p in re.split(r"[_\-\s./]+", hl) if p]
+        if any(tok in header_parts for tok in NUMERIC_HEADER_TOKENS):
+            continue
+
+        numeric_like = sum(1 for v in non_empty if parse_finite_float(v)[0] is not None)
+        alpha_gene_like = sum(1 for v in non_empty if GENE_LIKE_RE.match(v) and not v.isdigit())
+        date_hits = sum(1 for v in non_empty if _match_gene_date_corruption(v, allow_serial=False) is not None)
+
+        if (numeric_like / len(non_empty)) >= 0.70 and alpha_gene_like == 0 and date_hits == 0:
+            continue
+
         if any(inc in hl for inc in GENE_HEADER_INCLUDE):
             candidates.append(col_name)
             continue
 
         # Content heuristic: mostly gene-like alphabetic symbols (exclude pure numeric columns)
-        gene_like = sum(1 for v in non_empty if GENE_LIKE_RE.match(v) and not v.isdigit())
-        date_hits = sum(1 for v in non_empty if _match_gene_date_corruption(v, allow_serial=False) is not None)
-        if (gene_like + date_hits) / len(non_empty) >= 0.70 and gene_like >= max(2, int(0.40 * len(non_empty))):
+        if (alpha_gene_like + date_hits) / len(non_empty) >= 0.70 and alpha_gene_like >= max(
+            2, int(0.40 * len(non_empty))
+        ):
             candidates.append(col_name)
 
     return candidates
@@ -457,27 +533,27 @@ def check_numeric_contamination_and_scale(
     return findings, unit_targets
 
 
+def is_formula_injection_cell(val: str) -> bool:
+    """非数値セルがスプレッドシート数式インジェクション文字 (=,+,-,@) で始まるか判定する。"""
+    if not val:
+        return False
+    stripped_lead = val.lstrip("\t\r ")
+    if not stripped_lead or stripped_lead[0] not in ("=", "+", "-", "@"):
+        return False
+    num, _ = parse_finite_float(val)
+    if num is not None:
+        return False
+    return val.strip() not in ("-", "--")
+
+
 def check_csv_formula_injection(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Finding]:
     """Detect spreadsheet formula-injection prefixes (=, +, -, @) in non-numeric text cells."""
     hits: List[Tuple[str, int, str]] = []
     for row_num, row in enumerate(rows, start=2):
         for col_idx, col_name in enumerate(headers):
             val = row[col_idx] if col_idx < len(row) else ""
-            if not val:
-                continue
-            stripped_lead = val.lstrip("\t\r ")
-            if not stripped_lead:
-                continue
-            first = stripped_lead[0]
-            if first not in ("=", "+", "-", "@"):
-                continue
-            # Negative/positive plain numbers like -3.14 or +1.5 are legitimate numeric values
-            num, _ = parse_finite_float(val)
-            if num is not None:
-                continue
-            if val.strip() in ("-", "--"):
-                continue
-            hits.append((col_name, row_num, val[:40]))
+            if is_formula_injection_cell(val):
+                hits.append((col_name, row_num, val[:40]))
 
     if not hits:
         return []
@@ -538,7 +614,7 @@ def check_qpcr_miqe(
     ct_idx = headers.index(ct_col)
     sample_idx = headers.index(id_col) if (id_col and id_col in headers) else None
     target_col = next(
-        (h for h in headers if h.strip().lower() in ("target", "gene", "gene_symbol", "assay", "primer")),
+        (h for h in headers if h.strip().lower() in QPCR_TARGET_HEADERS),
         None,
     )
     target_idx = headers.index(target_col) if target_col else None
@@ -548,8 +624,10 @@ def check_qpcr_miqe(
     valid_cts: List[float] = []
     undetermined_count = 0
     invalid_rows: List[Tuple[int, str]] = []
+    ntc_well_count = 0
     ntc_amplified: List[Dict[str, object]] = []
     rep_groups: Dict[Tuple[str, str], List[Tuple[int, float]]] = defaultdict(list)
+    target_ct_entries: Dict[str, List[Tuple[int, str, float]]] = defaultdict(list)
 
     for row_num, row in enumerate(rows, start=2):
         raw_ct = row[ct_idx].strip() if ct_idx < len(row) else ""
@@ -562,6 +640,8 @@ def check_qpcr_miqe(
             for field in (sample_name, target_name, role_name)
             for tok in NTC_TOKENS
         )
+        if is_ntc:
+            ntc_well_count += 1
 
         if raw_ct.lower() in ("undetermined", "no ct", "na", ""):
             undetermined_count += 1
@@ -579,8 +659,34 @@ def check_qpcr_miqe(
         valid_cts.append(num)
         if is_ntc and num < 35.0:
             ntc_amplified.append({"row": row_num, "sample": sample_name, "target": target_name, "ct": num})
-        elif not is_ntc and sample_idx is not None:
-            rep_groups[(sample_name, target_name)].append((row_num, num))
+        elif not is_ntc:
+            target_ct_entries[target_name].append((row_num, sample_name, num))
+            if sample_idx is not None:
+                rep_groups[(sample_name, target_name)].append((row_num, num))
+
+    # ターゲット別の非NTC Ct 分布に対して IQR 外れ値を検出（中央値から2サイクル以上乖離のみ）
+    ct_outliers: List[Dict[str, object]] = []
+    for tname, entries in sorted(target_ct_entries.items()):
+        if len(entries) < 4:
+            continue
+        sorted_vals = sorted(ct for _, _, ct in entries)
+        q1 = linear_percentile(sorted_vals, 0.25)
+        q3 = linear_percentile(sorted_vals, 0.75)
+        med = statistics.median(sorted_vals)
+        iqr = q3 - q1
+        lo_fence = q1 - 1.5 * iqr
+        hi_fence = q3 + 1.5 * iqr
+        for rnum, sname, ct_val in entries:
+            if (ct_val < lo_fence or ct_val > hi_fence) and abs(ct_val - med) >= 2.0:
+                ct_outliers.append(
+                    {
+                        "row": rnum,
+                        "sample": sname,
+                        "target": tname,
+                        "ct": ct_val,
+                        "target_median": round(med, 3),
+                    }
+                )
 
     high_sd_groups: List[Dict[str, object]] = []
     checked_groups = 0
@@ -611,9 +717,45 @@ def check_qpcr_miqe(
         replicate_groups_checked=checked_groups,
         high_sd_groups=high_sd_groups,
         ntc_amplified_rows=ntc_amplified,
+        ntc_well_count=ntc_well_count,
+        ct_outlier_rows=ct_outliers,
     )
 
     findings: List[Finding] = []
+    if len(rows) >= 2 and ntc_well_count == 0:
+        findings.append(
+            Finding(
+                severity="WARNING",
+                category="qpcr",
+                code="QPCR_MISSING_NTC",
+                column=ct_col,
+                title="No-template control (NTC / Blank / Water) well missing from plate",
+                detail=(
+                    f"Inspected {len(rows)} qPCR wells without finding any NTC/Blank/Water negative control row."
+                ),
+                remediation="Include at least one NTC/Blank/Water well per target assay per MIQE guidelines.",
+                count=1,
+            )
+        )
+
+    if ct_outliers:
+        findings.append(
+            Finding(
+                severity="WARNING",
+                category="qpcr",
+                code="QPCR_CT_OUTLIER",
+                column=ct_col,
+                title=f"Ct/Cq outlier well(s) detected in '{ct_col}'",
+                detail=(
+                    f"{len(ct_outliers)} well(s) fell outside 1.5xIQR bounds and shifted >=2.0 cycles "
+                    "from the target median."
+                ),
+                remediation="Check optical amplification curves and sample dilution accuracy for flagged wells.",
+                count=len(ct_outliers),
+                examples=[f"row {o['row']} ({o['sample']}): Ct={o['ct']} (med={o['target_median']})" for o in ct_outliers[:5]],
+                rows=[int(o["row"]) for o in ct_outliers[:20]],
+            )
+        )
     if invalid_rows:
         findings.append(
             Finding(
@@ -666,24 +808,21 @@ def check_qpcr_miqe(
     return summary, findings
 
 
+CURVE_CONC_RE = re.compile(r"(?:^|[_\s\-.])(?:conc|concentration|std[_\s-]*conc|dose)(?:$|[_\s\-.])", re.IGNORECASE)
+CURVE_SIG_RE = re.compile(
+    r"(?:^|[_\s\-.])(?:signal|absorbance|od\d*|rfu|rlu|response|intensity|fluorescence|luminescence)(?:$|[_\s\-.])",
+    re.IGNORECASE,
+)
+
+
 def check_standard_curve(
     headers: Sequence[str],
     rows: Sequence[Sequence[str]],
     force_mode: bool = False,
 ) -> Tuple[Optional[CurveResult], List[Finding]]:
     """Audit calibration / standard curve linearity (R^2), monotonicity, and extrapolation."""
-    conc_col = next(
-        (h for h in headers if any(tok in h.strip().lower() for tok in ("conc", "concentration", "std_conc", "dose"))),
-        None,
-    )
-    sig_col = next(
-        (
-            h
-            for h in headers
-            if any(tok in h.strip().lower() for tok in ("signal", "absorbance", "od450", "od", "rfu", "rlu", "response", "intensity"))
-        ),
-        None,
-    )
+    conc_col = next((h for h in headers if CURVE_CONC_RE.search(h.strip())), None)
+    sig_col = next((h for h in headers if h != conc_col and CURVE_SIG_RE.search(h.strip())), None)
     if not conc_col or not sig_col or conc_col == sig_col:
         if force_mode:
             return None, [
@@ -733,20 +872,32 @@ def check_standard_curve(
     ys = [p[1] for p in std_xy]
     mean_x = sum(xs) / len(xs)
     mean_y = sum(ys) / len(ys)
-    sxx = sum((x - mean_x) ** 2 for x in xs)
-    syy = sum((y - mean_y) ** 2 for y in ys)
-    sxy = sum((x - mean_x) * (y - mean_y) for x, y in std_xy)
+    dx_vals = [x - mean_x for x in xs]
+    dy_vals = [y - mean_y for y in ys]
+    scale_x = max(abs(d) for d in dx_vals) or 1.0
+    scale_y = max(abs(d) for d in dy_vals) or 1.0
+    sx_scaled = [d / scale_x for d in dx_vals]
+    sy_scaled = [d / scale_y for d in dy_vals]
+
+    sxx_s = sum(vx * vx for vx in sx_scaled)
+    syy_s = sum(vy * vy for vy in sy_scaled)
+    sxy_s = sum(vx * vy for vx, vy in zip(sx_scaled, sy_scaled))
 
     slope: Optional[float] = None
     intercept: Optional[float] = None
     r_squared: Optional[float] = None
 
-    if sxx > 1e-18:
-        slope = sxy / sxx
-        intercept = mean_y - slope * mean_x
-        if syy > 1e-18:
-            ss_res = sum((y - (slope * x + intercept)) ** 2 for x, y in std_xy)
-            r_squared = max(0.0, min(1.0, 1.0 - (ss_res / syy)))
+    if sxx_s > 1e-18:
+        slope_scaled = sxy_s / sxx_s
+        ratio_yx = scale_y / scale_x if scale_x > 1e-300 else math.inf
+        cand_slope = slope_scaled * ratio_yx if math.isfinite(ratio_yx) else math.inf
+        if math.isfinite(cand_slope):
+            cand_intercept = mean_y - cand_slope * mean_x
+            slope = cand_slope
+            intercept = cand_intercept if math.isfinite(cand_intercept) else None
+        if syy_s > 1e-18:
+            ss_res_s = sum((vy - slope_scaled * vx) ** 2 for vx, vy in zip(sx_scaled, sy_scaled))
+            r_squared = max(0.0, min(1.0, 1.0 - (ss_res_s / syy_s)))
         else:
             r_squared = 0.0
 

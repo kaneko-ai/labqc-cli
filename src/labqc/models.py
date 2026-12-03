@@ -135,6 +135,8 @@ class QpcrSummary:
     replicate_groups_checked: int
     high_sd_groups: List[Dict[str, Any]] = field(default_factory=list)
     ntc_amplified_rows: List[Dict[str, Any]] = field(default_factory=list)
+    ntc_well_count: int = 0
+    ct_outlier_rows: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize qPCR summary."""

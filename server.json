@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kaneko-ai/labqc-mcp",
+  "title": "LabQC MCP Server",
+  "description": "Zero-dependency offline wet-lab CSV/TSV, Excel gene-date, and qPCR MIQE QC auditor via stdio.",
+  "version": "0.2.1",
+  "websiteUrl": "https://autotool-lab-showcase.kanekiti1125.workers.dev/",
+  "repository": {
+    "url": "https://github.com/kaneko-ai/labqc-cli",
+    "source": "github",
+    "id": "1480875667"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "labqc-cli",
+      "version": "0.2.1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

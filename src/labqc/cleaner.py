@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .bio_checks import UNIT_CELL_RE, UNIT_SPECS
+from .bio_checks import UNIT_CELL_RE, UNIT_SPECS, is_formula_injection_cell
 from .io_loader import LoadedTable
 from .models import CleanResult, GeneDateHit
 from .stats_checks import is_missing_token, parse_finite_float
@@ -77,15 +77,11 @@ def clean_table(
                                 )
                             continue
 
-            # 3. Optional spreadsheet formula-injection neutralization
-            if neutralize_formulas and trimmed:
-                lead = trimmed.lstrip("\t\r ")
-                if lead and lead[0] in ("=", "+", "-", "@"):
-                    num, _ = parse_finite_float(trimmed)
-                    if num is None and trimmed not in ("-", "--"):
-                        trimmed = "'" + trimmed
-                        formulas_neutralized += 1
-                        row_flags[row_num].append(f"formula_neutralized:{col_name}")
+            # 3. 任意の CSV 数式インジェクション無害化（共通判定関数を使用）
+            if neutralize_formulas and is_formula_injection_cell(trimmed):
+                trimmed = "'" + trimmed
+                formulas_neutralized += 1
+                row_flags[row_num].append(f"formula_neutralized:{col_name}")
 
             out_row.append(trimmed)
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.1"
 
 from .auditor import audit_csv_text, audit_file
 from .cleaner import clean_table
